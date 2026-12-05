@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Buzzer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root { --bg:#111827; --card:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#f59e0b; --ok:#10b981; --red:#ef4444; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  body { padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+  .screen { max-width:560px; margin:0 auto; min-height:100%; display:flex; flex-direction:column; gap:14px; padding:16px 0; }
+  .screen[hidden] { display:none; }
+  h1 { margin:8px 0 0; font-size:2rem; text-align:center; letter-spacing:.05em; }
+  .card { background:var(--card); border-radius:14px; padding:14px; }
+  label { display:block; color:var(--mut); font-size:.85rem; margin-bottom:6px; }
+  input { width:100%; padding:14px; font-size:1.15rem; border-radius:10px; border:1px solid #374151;
+    background:#111827; color:var(--fg); }
+  input.code { text-transform:uppercase; letter-spacing:.4em; text-align:center; font-weight:700; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px; font-size:1.1rem; font-weight:600;
+    background:#374151; color:var(--fg); cursor:pointer; }
+  button.main { background:var(--acc); color:#111; }
+  button:disabled { opacity:.4; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .row > * { flex:1; }
+  .mut { color:var(--mut); font-size:.9rem; }
+  .center { text-align:center; }
+  .err { color:var(--red); min-height:1.2em; text-align:center; }
+
+  /* Hôte */
+  .codebig { font-size:2.6rem; font-weight:800; letter-spacing:.3em; text-align:center; }
+  #qr { display:flex; justify-content:center; }
+  #qr svg { width:180px; height:180px; background:#fff; border-radius:10px; padding:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { background:#374151; border-radius:99px; padding:6px 10px; font-size:.9rem; }
+  .chip small { color:var(--mut); margin-left:4px; }
+  .chip.bad small { color:var(--red); }
+  ol.rank { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  ol.rank li { display:flex; align-items:center; gap:12px; background:#111827; border-radius:10px; padding:12px; font-size:1.2rem; }
+  ol.rank li .n { width:2em; height:2em; border-radius:50%; display:grid; place-items:center; background:#374151; font-weight:800; }
+  ol.rank li:first-child { background:var(--acc); color:#111; font-size:1.5rem; font-weight:700; }
+  ol.rank li:first-child .n { background:#111; color:var(--acc); }
+  ol.rank li .gap { margin-left:auto; font-variant-numeric:tabular-nums; opacity:.8; font-size:1rem; }
+  #hostOpen { font-size:1.4rem; padding:20px; }
+
+  /* Joueur */
+  #buzz { flex:1; min-height:260px; aspect-ratio:1; max-height:70vh; align-self:center; width:min(86vw,420px);
+    border-radius:50%; font-size:2.4rem; font-weight:900; letter-spacing:.05em; color:#fff;
+    background:#4b5563; box-shadow:0 10px 0 #1f2937, 0 0 0 8px #1f2937; transition:background .1s, transform .05s;
+    touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  #buzz.ready { background:#b45309; }
+  #buzz.open { background:var(--red); box-shadow:0 10px 0 #7f1d1d, 0 0 0 8px #1f2937; }
+  #buzz.open:active { transform:translateY(6px); box-shadow:0 4px 0 #7f1d1d, 0 0 0 8px #1f2937; }
+  #buzz.sent { background:#2563eb; }
+  #buzz.first { background:var(--ok); }
+  #pInfo { font-size:1.4rem; text-align:center; min-height:1.6em; font-weight:700; }
+</style>
+</head>
+<body>
+
+<!-- Accueil -->
+<section class="screen" id="home">
+  <h1>🔔 BUZZER</h1>
+  <div class="card">
+    <label for="name">Ton nom</label>
+    <input id="name" maxlength="20" autocomplete="nickname" placeholder="Ex. Matthieu">
+  </div>
+  <div class="card">
+    <label for="code">Rejoindre une partie</label>
+    <div class="row">
+      <input id="code" class="code" maxlength="4" placeholder="CODE" autocomplete="off">
+      <button class="main" id="btnJoin" style="flex:0 0 auto">Rejoindre</button>
+    </div>
+  </div>
+  <div class="center mut">ou</div>
+  <button id="btnHost">Créer une partie (hôte)</button>
+  <div class="err" id="homeErr"></div>
+</section>
+
+<!-- Hôte -->
+<section class="screen" id="host" hidden>
+  <div class="card center">
+    <div class="mut">Code de la partie</div>
+    <div class="codebig" id="hCode">····</div>
+    <div id="qr"></div>
+    <div class="mut" id="hStatus">Connexion…</div>
+  </div>
+  <div class="card">
+    <label>Joueurs connectés (<span id="hCount">0</span>) · ping</label>
+    <div class="chips" id="hPlayers"><span class="mut">Personne pour l'instant</span></div>
+  </div>
+  <button class="main" id="hostOpen">Nouvelle question</button>
+  <div class="card">
+    <label id="hRoundLbl">Classement</label>
+    <ol class="rank" id="hRank"></ol>
+  </div>
+</section>
+
+<!-- Joueur -->
+<section class="screen" id="player" hidden>
+  <div class="row mut"><span id="pName"></span><span style="text-align:right" id="pStatus">Connexion…</span></div>
+  <div id="pInfo"></div>
+  <button id="buzz" disabled>…</button>
+  <div class="card" id="pRankCard" hidden><ol class="rank" id="pRank"></ol></div>
+</section>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const now = () => performance.now();
+const PREFIX = 'gbuzz-v1-';
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const OPEN_DELAY = 500;      // ms : délai avant ouverture, pour que tout le monde reçoive le signal à temps
+const RESULT_DEBOUNCE = 250; // ms : attente avant d'envoyer le classement (buzz rapides mais arrivés en retard)
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ord = n => n === 1 ? '1er' : n + 'e';
+const fmtGap = ms => ms < 1 ? '' : '+' + (ms / 1000).toFixed(3) + ' s';
+
+function show(id) { document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id); keepAwake(); }
+
+// Écran allumé
+let wakeLock = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', keepAwake);
+
+// Son / vibration
+let actx = null;
+function beep(freq = 880, dur = .25) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.type = 'square'; g.gain.value = .15;
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+  } catch {}
+}
+const vibrate = ms => navigator.vibrate && navigator.vibrate(ms);
+
+// ---------- Accueil ----------
+const pid = localStorage.buzzPid || (localStorage.buzzPid = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+$('#name').value = localStorage.buzzName || '';
+const urlCode = new URLSearchParams(location.search).get('c');
+if (urlCode) $('#code').value = urlCode.toUpperCase();
+
+function getName() {
+  const n = $('#name').value.trim();
+  if (!n) { $('#homeErr').textContent = 'Indique ton nom'; $('#name').focus(); return null; }
+  localStorage.buzzName = n; $('#homeErr').textContent = ''; return n;
+}
+$('#btnHost').onclick = () => { beep(0, .01); startHost(); };
+$('#btnJoin').onclick = () => {
+  const name = getName(); if (!name) return;
+  const code = $('#code').value.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(code)) { $('#homeErr').textContent = 'Code à 4 lettres'; return; }
+  startPlayer(code, name);
+};
+$('#code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnJoin').click(); });
+
+// ================= HÔTE =================
+let H = null;
+function startHost() {
+  const code = Array.from({ length: 4 }, () => LETTERS[Math.random() * LETTERS.length | 0]).join('');
+  const peer = new Peer(PREFIX + code);
+  H = { peer, code, players: new Map(), round: 0, openAt: null, buzzes: [], resTimer: null };
+  show('host');
+  $('#hCode').textContent = code;
+
+  peer.on('open', () => {
+    $('#hStatus').textContent = 'Les joueurs scannent le QR code ou tapent le code';
+    const url = location.origin + location.pathname + '?c=' + code;
+    const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    $('#qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); startHost(); return; }
+    $('#hStatus').textContent = 'Erreur : ' + e.type;
+  });
+  peer.on('disconnected', () => { $('#hStatus').textContent = 'Reconnexion au serveur…'; setTimeout(() => !peer.destroyed && peer.reconnect(), 1000); });
+
+  peer.on('connection', conn => {
+    conn.on('open', () => {
+      const md = conn.metadata || {};
+      const key = md.pid || conn.peer;
+      const old = H.players.get(key);
+      if (old && old.conn !== conn) { try { old.conn.close(); } catch {} }
+      const p = { key, conn, name: uniqueName(String(md.name || 'Joueur').slice(0, 20), key), off: null, rtt: null, samples: [] };
+      H.players.set(key, p);
+      conn.send({ t: 'hello', name: p.name });
+      syncBurst(p);
+      // Partie en cours : on envoie l'ouverture une fois la synchro faite
+      if (H.openAt != null) setTimeout(() => sendOpen(p), 1300);
+      renderPlayers();
+    });
+    conn.on('data', d => onHostData(conn, d));
+    conn.on('close', () => {
+      for (const [k, p] of H.players) if (p.conn === conn) H.players.delete(k);
+      renderPlayers();
+    });
+  });
+
+  // Resynchronisation régulière des horloges
+  setInterval(() => H.players.forEach(ping), 2000);
+}
+
+function uniqueName(name, key) {
+  const taken = new Set([...H.players.values()].filter(p => p.key !== key).map(p => p.name));
+  if (!taken.has(name)) return name;
+  let i = 2; while (taken.has(name + ' ' + i)) i++;
+  return name + ' ' + i;
+}
+
+function ping(p) { if (p.conn.open) p.conn.send({ t: 'ping', h: now() }); }
+function syncBurst(p) { for (let i = 0; i < 10; i++) setTimeout(() => ping(p), i * 100); }
+
+function onHostData(conn, d) {
+  const p = [...H.players.values()].find(x => x.conn === conn);
+  if (!p || !d) return;
+  if (d.t === 'pong') {
+    // Algorithme type NTP : on garde l'échantillon au plus petit aller-retour
+    const h1 = now(), rtt = h1 - d.h;
+    p.samples.push({ rtt, off: d.h + rtt / 2 - d.p });
+    if (p.samples.length > 15) p.samples.shift();
+    const best = p.samples.reduce((a, b) => b.rtt < a.rtt ? b : a);
+    p.off = best.off; p.rtt = best.rtt; p.lastRtt = rtt;
+    conn.send({ t: 'sync', off: p.off });
+    renderPlayers();
+  } else if (d.t === 'buzz') {
+    if (d.round !== H.round || H.openAt == null) return;
+    if (H.buzzes.some(b => b.key === p.key)) return;
+    // Heure de l'appui, ramenée sur l'horloge de l'hôte
+    let ht = p.off != null ? d.p + p.off : now() - (p.rtt || 0) / 2;
+    ht = Math.max(ht, H.openAt);
+    const first = H.buzzes.length === 0;
+    H.buzzes.push({ key: p.key, name: p.name, ht });
+    H.buzzes.sort((a, b) => a.ht - b.ht);
+    if (first) { beep(880, .3); vibrate(200); }
+    renderRank();
+    clearTimeout(H.resTimer);
+    H.resTimer = setTimeout(broadcastResults, RESULT_DEBOUNCE);
+  }
+}
+
+function sendOpen(p) { if (p.conn.open && H.openAt != null) p.conn.send({ t: 'open', round: H.round, at: H.openAt }); }
+
+$('#hostOpen').onclick = () => {
+  H.round++; H.buzzes = []; H.openAt = now() + OPEN_DELAY;
+  H.players.forEach(sendOpen);
+  $('#hRoundLbl').textContent = 'Question ' + H.round;
+  renderRank();
+  $('#hostOpen').disabled = true;
+  setTimeout(() => $('#hostOpen').disabled = false, OPEN_DELAY + 300);
+};
+
+function rankList() {
+  const t0 = H.buzzes.length ? H.buzzes[0].ht : 0;
+  return H.buzzes.map((b, i) => ({ key: b.key, name: b.name, rank: i + 1, gap: b.ht - t0 }));
+}
+function broadcastResults() {
+  const list = rankList();
+  H.players.forEach(p => p.conn.open && p.conn.send({ t: 'results', round: H.round, list }));
+}
+
+function renderPlayers() {
+  const ps = [...H.players.values()];
+  $('#hCount').textContent = ps.length;
+  $('#hPlayers').innerHTML = ps.length ? ps.map(p => {
+    const r = p.lastRtt != null ? Math.round(p.lastRtt) + ' ms' : '…';
+    return `<span class="chip${p.rtt > 150 ? ' bad' : ''}">${esc(p.name)}<small>${r}</small></span>`;
+  }).join('') : '<span class="mut">Personne pour l\'instant</span>';
+}
+function renderRank() {
+  $('#hRank').innerHTML = rankList().map(r =>
+    `<li><span class="n">${r.rank}</span><span>${esc(r.name)}</span><span class="gap">${fmtGap(r.gap)}</span></li>`).join('')
+    || (H.openAt != null ? '<li class="mut" style="background:none">En attente des buzz…</li>' : '');
+}
+
+// ================= JOUEUR =================
+let P = null;
+function startPlayer(code, name) {
+  show('player');
+  $('#pName').textContent = name;
+  P = { code, name, off: null, round: 0, state: 'wait', openTimer: null, conn: null };
+  setBuzz('wait');
+  connectPlayer();
+}
+
+function connectPlayer() {
+  $('#pStatus').textContent = 'Connexion…';
+  if (P.peer) try { P.peer.destroy(); } catch {}
+  const peer = P.peer = new Peer();
+  peer.on('open', () => {
+    const conn = P.conn = peer.connect(PREFIX + P.code, { metadata: { name: P.name, pid }, reliable: true });
+    conn.on('open', () => $('#pStatus').textContent = 'Connecté ✓');
+    conn.on('data', onPlayerData);
+    conn.on('close', lost);
+  });
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') { $('#pStatus').textContent = 'Partie introuvable'; setTimeout(connectPlayer, 3000); }
+    else lost();
+  });
+}
+function lost() {
+  if (P.reconnecting) return;
+  P.reconnecting = true;
+  $('#pStatus').textContent = 'Déconnecté, reconnexion…';
+  setBuzz('wait');
+  setTimeout(() => { P.reconnecting = false; connectPlayer(); }, 2000);
+}
+
+function onPlayerData(d) {
+  if (!d) return;
+  if (d.t === 'ping') P.conn.send({ t: 'pong', h: d.h, p: now() });
+  else if (d.t === 'hello') { $('#pName').textContent = d.name; P.name = d.name; }
+  else if (d.t === 'sync') P.off = d.off;
+  else if (d.t === 'open') {
+    P.round = d.round;
+    clearTimeout(P.openTimer);
+    $('#pRankCard').hidden = true; $('#pInfo').textContent = '';
+    // L'heure d'ouverture est convertie sur l'horloge locale : tout le monde s'ouvre au même instant
+    const delay = P.off != null ? (d.at - P.off) - now() : 0;
+    setBuzz('ready');
+    P.openTimer = setTimeout(() => setBuzz('open'), Math.max(0, delay));
+  } else if (d.t === 'results' && d.round === P.round) {
+    const me = d.list.find(r => r.key === pid);
+    if (me) {
+      setBuzz(me.rank === 1 ? 'first' : 'sent');
+      $('#pInfo').textContent = me.rank === 1 ? '🥇 Premier !' : `${ord(me.rank)} (${fmtGap(me.gap)})`;
+    }
+    $('#pRankCard').hidden = false;
+    $('#pRank').innerHTML = d.list.slice(0, 5).map(r =>
+      `<li><span class="n">${r.rank}</span><span>${esc(r.name)}</span><span class="gap">${fmtGap(r.gap)}</span></li>`).join('');
+  }
+}
+
+function setBuzz(state) {
+  P.state = state;
+  const b = $('#buzz');
+  b.className = state;
+  b.disabled = state === 'wait';
+  b.textContent = { wait: 'En attente…', ready: 'Attention…', open: 'BUZZ !', sent: 'Envoyé', first: '1er !' }[state];
+  if (state === 'wait') $('#pInfo').textContent = '';
+}
+
+// pointerdown = réaction la plus rapide (pas d'attente du relâchement)
+$('#buzz').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (!P || P.state !== 'open') return;
+  const t = now();
+  P.conn.send({ t: 'buzz', round: P.round, p: t });
+  setBuzz('sent');
+  vibrate(60);
+  $('#pInfo').textContent = 'Envoyé…';
+});
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
