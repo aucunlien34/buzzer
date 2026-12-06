@@ -68,7 +68,8 @@
   #hostOpen { font-size:1.4rem; padding:20px; }
 
   /* Joueur */
-  #buzz { flex:1; min-height:260px; aspect-ratio:1; max-height:70vh; align-self:center; width:min(86vw,420px);
+  /* Taille du bouton calculée en JS (fitBuzz) pour toujours tenir dans l'écran */
+  #buzz { flex:0 0 auto; align-self:center; width:240px; height:240px; padding:0;
     border-radius:50%; font-size:2.4rem; font-weight:900; letter-spacing:.05em; color:#fff;
     --ring:#1f2937;
     background:#4b5563; box-shadow:0 10px 0 #1f2937, 0 0 0 8px var(--ring); transition:background .1s, transform .05s;
@@ -79,6 +80,13 @@
   #buzz.sent { background:#64748b; }
   #buzz.first { background:var(--acc); color:#111; }
   #pInfo { font-size:1.4rem; text-align:center; min-height:1.6em; font-weight:700; }
+  /* Paysage (téléphone couché) : infos à gauche, bouton à droite */
+  @media (orientation: landscape) and (max-height: 600px) {
+    #player:not([hidden]) { display:grid; grid-template-columns:1fr auto; grid-auto-rows:min-content;
+      column-gap:20px; row-gap:10px; max-width:none; align-content:center; min-height:0; height:100%; padding:8px 0; }
+    #player > * { grid-column:1; }
+    #player > #buzz { grid-column:2; grid-row:1 / span 6; align-self:center; }
+  }
 </style>
 </head>
 <body>
@@ -422,6 +430,7 @@ function startPlayer(code, name) {
   teamPicker($('#pTeams'), () => { renderMe(); if (P.conn && P.conn.open) P.conn.send({ t: 'team', team: myTeam }); });
   renderMe();
   setBuzz('wait');
+  fitBuzz();
   connectPlayer();
 }
 function renderMe() {
@@ -476,6 +485,25 @@ function onPlayerData(d) {
     $('#pRank').innerHTML = d.list.slice(0, 5).map(rankLi).join('');
   }
 }
+
+// Le bouton prend la plus grande taille possible sans sortir de l'écran
+function fitBuzz() {
+  const b = $('#buzz'), scr = $('#player');
+  if (scr.hidden) return;
+  let s;
+  if (matchMedia('(orientation: landscape) and (max-height: 600px)').matches) {
+    s = Math.min(innerHeight - 76, scr.clientWidth * 0.55); // marge pour l'ombre et le contour
+  } else {
+    b.style.width = b.style.height = '0px';
+    const top = b.getBoundingClientRect().top;
+    s = Math.min(scr.clientWidth - 24, innerHeight - top - 30, 440);
+  }
+  s = Math.max(120, Math.floor(s));
+  b.style.width = b.style.height = s + 'px';
+  b.style.fontSize = Math.round(s / 8) + 'px';
+}
+addEventListener('resize', fitBuzz);
+addEventListener('orientationchange', () => setTimeout(fitBuzz, 200));
 
 function setBuzz(state) {
   P.state = state;
