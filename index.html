@@ -51,21 +51,32 @@
   ol.rank { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
   ol.rank li { display:flex; align-items:center; gap:12px; background:#111827; border-radius:10px; padding:12px; font-size:1.2rem; }
   ol.rank li .n { width:2em; height:2em; border-radius:50%; display:grid; place-items:center; background:#374151; font-weight:800; }
-  ol.rank li:first-child { background:var(--acc); color:#111; font-size:1.5rem; font-weight:700; }
-  ol.rank li:first-child .n { background:#111; color:var(--acc); }
+  ol.rank li:first-child { background:#374151; box-shadow:inset 0 0 0 3px var(--acc); font-size:1.5rem; font-weight:700; }
+  ol.rank li:first-child .n { background:var(--acc); color:#111; }
+
+  /* Équipes */
+  .teams { display:flex; gap:6px; margin-top:10px; }
+  .teams button { flex:1; padding:10px 2px; font-size:.9rem; border:3px solid transparent; border-radius:10px; opacity:.55; }
+  .teams button.on { border-color:#fff; opacity:1; }
+  .teams button[data-t="J"] { background:#facc15; color:#111; }
+  .teams button[data-t="R"] { background:#ef4444; }
+  .teams button[data-t="V"] { background:#22c55e; color:#111; }
+  .teams button[data-t="B"] { background:#3b82f6; }
+  .dot { display:inline-block; width:.75em; height:.75em; border-radius:50%; margin-right:6px; }
   ol.rank li .gap { margin-left:auto; font-variant-numeric:tabular-nums; opacity:.8; font-size:1rem; }
   #hostOpen { font-size:1.4rem; padding:20px; }
 
   /* Joueur */
   #buzz { flex:1; min-height:260px; aspect-ratio:1; max-height:70vh; align-self:center; width:min(86vw,420px);
     border-radius:50%; font-size:2.4rem; font-weight:900; letter-spacing:.05em; color:#fff;
-    background:#4b5563; box-shadow:0 10px 0 #1f2937, 0 0 0 8px #1f2937; transition:background .1s, transform .05s;
+    --ring:#1f2937;
+    background:#4b5563; box-shadow:0 10px 0 #1f2937, 0 0 0 8px var(--ring); transition:background .1s, transform .05s;
     touch-action:manipulation; user-select:none; -webkit-user-select:none; }
   #buzz.ready { background:#b45309; }
-  #buzz.open { background:var(--red); box-shadow:0 10px 0 #7f1d1d, 0 0 0 8px #1f2937; }
-  #buzz.open:active { transform:translateY(6px); box-shadow:0 4px 0 #7f1d1d, 0 0 0 8px #1f2937; }
-  #buzz.sent { background:#2563eb; }
-  #buzz.first { background:var(--ok); }
+  #buzz.open { background:var(--red); box-shadow:0 10px 0 #7f1d1d, 0 0 0 8px var(--ring); }
+  #buzz.open:active { transform:translateY(6px); box-shadow:0 4px 0 #7f1d1d, 0 0 0 8px var(--ring); }
+  #buzz.sent { background:#64748b; }
+  #buzz.first { background:var(--acc); color:#111; }
   #pInfo { font-size:1.4rem; text-align:center; min-height:1.6em; font-weight:700; }
 </style>
 </head>
@@ -77,6 +88,8 @@
   <div class="card">
     <label for="name">Ton nom</label>
     <input id="name" maxlength="20" autocomplete="nickname" placeholder="Ex. Matthieu">
+    <label style="margin:12px 0 0">Ton équipe</label>
+    <div class="teams" id="homeTeams"></div>
   </div>
   <div class="card">
     <label for="code">Rejoindre une partie</label>
@@ -144,6 +157,7 @@
 <!-- Joueur -->
 <section class="screen" id="player" hidden>
   <div class="row mut"><span id="pName"></span><span style="text-align:right" id="pStatus">Connexion…</span></div>
+  <div class="teams" id="pTeams" style="margin-top:0"></div>
   <div id="pInfo"></div>
   <button id="buzz" disabled>…</button>
   <div class="card" id="pRankCard" hidden><ol class="rank" id="pRank"></ol></div>
@@ -160,6 +174,33 @@ const RESULT_DEBOUNCE = 250; // ms : attente avant d'envoyer le classement (buzz
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ord = n => n === 1 ? '1er' : n + 'e';
 const fmtGap = ms => ms < 1 ? '' : '+' + (ms / 1000).toFixed(3) + ' s';
+
+// ---------- Équipes ----------
+const TEAMS = {
+  J: { n: 'Jaune', c: '#facc15', f: '#111' },
+  R: { n: 'Rouge', c: '#ef4444', f: '#fff' },
+  V: { n: 'Vert',  c: '#22c55e', f: '#111' },
+  B: { n: 'Bleu',  c: '#3b82f6', f: '#fff' },
+};
+const teamOk = t => TEAMS[t] ? t : '';
+const teamOrder = t => t ? Object.keys(TEAMS).indexOf(t) : 99;
+let myTeam = teamOk(localStorage.buzzTeam);
+function teamPicker(el, onPick) {
+  el.innerHTML = [['', 'Aucune'], ...Object.entries(TEAMS).map(([k, v]) => [k, v.n])]
+    .map(([k, n]) => `<button type="button" data-t="${k}" class="${k === myTeam ? 'on' : ''}">${n}</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    myTeam = teamOk(b.dataset.t); localStorage.buzzTeam = myTeam;
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    onPick && onPick();
+  };
+}
+function rankLi(r) {
+  const t = TEAMS[r.team];
+  const li = t ? ` style="border-left:6px solid ${t.c}"` : '';
+  const n = t ? ` style="background:${t.c};color:${t.f}"` : '';
+  return `<li${li}><span class="n"${n}>${r.rank}</span><span>${esc(r.name)}</span><span class="gap">${fmtGap(r.gap)}</span></li>`;
+}
 
 function show(id) { document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id); keepAwake(); }
 
@@ -185,6 +226,7 @@ const pid = localStorage.buzzPid || (localStorage.buzzPid = crypto.randomUUID ? 
 $('#name').value = localStorage.buzzName || '';
 const urlCode = new URLSearchParams(location.search).get('c');
 if (urlCode) $('#code').value = urlCode.toUpperCase();
+teamPicker($('#homeTeams'));
 
 function getName() {
   const n = $('#name').value.trim();
@@ -269,7 +311,7 @@ function startHost() {
       const key = md.pid || conn.peer;
       const old = H.players.get(key);
       if (old && old.conn !== conn) { try { old.conn.close(); } catch {} }
-      const p = { key, conn, name: uniqueName(String(md.name || 'Joueur').slice(0, 20), key), off: null, rtt: null, samples: [] };
+      const p = { key, conn, name: uniqueName(String(md.name || 'Joueur').slice(0, 20), key), team: teamOk(md.team), off: null, rtt: null, samples: [] };
       H.players.set(key, p);
       conn.send({ t: 'hello', name: p.name });
       syncBurst(p);
@@ -310,6 +352,9 @@ function onHostData(conn, d) {
     p.off = best.off; p.rtt = best.rtt; p.lastRtt = rtt;
     conn.send({ t: 'sync', off: p.off });
     renderPlayers();
+  } else if (d.t === 'team') {
+    p.team = teamOk(d.team);
+    renderPlayers();
   } else if (d.t === 'buzz') {
     if (d.round !== H.round || H.openAt == null) return;
     if (H.buzzes.some(b => b.key === p.key)) return;
@@ -317,7 +362,7 @@ function onHostData(conn, d) {
     let ht = p.off != null ? d.p + p.off : now() - (p.rtt || 0) / 2;
     ht = Math.max(ht, H.openAt);
     const first = H.buzzes.length === 0;
-    H.buzzes.push({ key: p.key, name: p.name, ht });
+    H.buzzes.push({ key: p.key, name: p.name, team: p.team, ht });
     H.buzzes.sort((a, b) => a.ht - b.ht);
     if (first) { beep(880, .3); vibrate(200); }
     renderRank();
@@ -339,7 +384,7 @@ $('#hostOpen').onclick = () => {
 
 function rankList() {
   const t0 = H.buzzes.length ? H.buzzes[0].ht : 0;
-  return H.buzzes.map((b, i) => ({ key: b.key, name: b.name, rank: i + 1, gap: b.ht - t0 }));
+  return H.buzzes.map((b, i) => ({ key: b.key, name: b.name, team: b.team, rank: i + 1, gap: b.ht - t0 }));
 }
 function broadcastResults() {
   const list = rankList();
@@ -347,16 +392,17 @@ function broadcastResults() {
 }
 
 function renderPlayers() {
-  const ps = [...H.players.values()];
+  const ps = [...H.players.values()].sort((a, b) => teamOrder(a.team) - teamOrder(b.team) || a.name.localeCompare(b.name));
   $('#hCount').textContent = ps.length;
   $('#hPlayers').innerHTML = ps.length ? ps.map(p => {
     const r = p.lastRtt != null ? Math.round(p.lastRtt) + ' ms' : '…';
-    return `<span class="chip${p.rtt > 150 ? ' bad' : ''}">${esc(p.name)}<small>${r}</small></span>`;
+    const t = TEAMS[p.team];
+    const dot = t ? `<span class="dot" style="background:${t.c}"></span>` : '';
+    return `<span class="chip${p.rtt > 150 ? ' bad' : ''}">${dot}${esc(p.name)}<small>${r}</small></span>`;
   }).join('') : '<span class="mut">Personne pour l\'instant</span>';
 }
 function renderRank() {
-  $('#hRank').innerHTML = rankList().map(r =>
-    `<li><span class="n">${r.rank}</span><span>${esc(r.name)}</span><span class="gap">${fmtGap(r.gap)}</span></li>`).join('')
+  $('#hRank').innerHTML = rankList().map(rankLi).join('')
     || (H.openAt != null ? '<li class="mut" style="background:none">En attente des buzz…</li>' : '');
 }
 
@@ -366,8 +412,16 @@ function startPlayer(code, name) {
   show('player');
   $('#pName').textContent = name;
   P = { code, name, off: null, round: 0, state: 'wait', openTimer: null, conn: null };
+  // Changement d'équipe possible en cours de partie
+  teamPicker($('#pTeams'), () => { renderMe(); if (P.conn && P.conn.open) P.conn.send({ t: 'team', team: myTeam }); });
+  renderMe();
   setBuzz('wait');
   connectPlayer();
+}
+function renderMe() {
+  const t = TEAMS[myTeam];
+  $('#pName').innerHTML = (t ? `<span class="dot" style="background:${t.c}"></span>` : '') + esc(P.name);
+  $('#buzz').style.setProperty('--ring', t ? t.c : '#1f2937');
 }
 
 function connectPlayer() {
@@ -375,7 +429,7 @@ function connectPlayer() {
   if (P.peer) try { P.peer.destroy(); } catch {}
   const peer = P.peer = new Peer();
   peer.on('open', () => {
-    const conn = P.conn = peer.connect(PREFIX + P.code, { metadata: { name: P.name, pid }, reliable: true });
+    const conn = P.conn = peer.connect(PREFIX + P.code, { metadata: { name: P.name, pid, team: myTeam }, reliable: true });
     conn.on('open', () => $('#pStatus').textContent = 'Connecté ✓');
     conn.on('data', onPlayerData);
     conn.on('close', lost);
@@ -396,7 +450,7 @@ function lost() {
 function onPlayerData(d) {
   if (!d) return;
   if (d.t === 'ping') P.conn.send({ t: 'pong', h: d.h, p: now() });
-  else if (d.t === 'hello') { $('#pName').textContent = d.name; P.name = d.name; }
+  else if (d.t === 'hello') { P.name = d.name; renderMe(); }
   else if (d.t === 'sync') P.off = d.off;
   else if (d.t === 'open') {
     P.round = d.round;
@@ -413,8 +467,7 @@ function onPlayerData(d) {
       $('#pInfo').textContent = me.rank === 1 ? '🥇 Premier !' : `${ord(me.rank)} (${fmtGap(me.gap)})`;
     }
     $('#pRankCard').hidden = false;
-    $('#pRank').innerHTML = d.list.slice(0, 5).map(r =>
-      `<li><span class="n">${r.rank}</span><span>${esc(r.name)}</span><span class="gap">${fmtGap(r.gap)}</span></li>`).join('');
+    $('#pRank').innerHTML = d.list.slice(0, 5).map(rankLi).join('');
   }
 }
 
