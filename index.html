@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/nosleep.js@0.12.0/dist/NoSleep.min.js"></script>
 <style>
   :root { --bg:#111827; --card:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#f59e0b; --ok:#10b981; --red:#ef4444; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -204,10 +205,16 @@ function rankLi(r) {
 
 function show(id) { document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id); keepAwake(); }
 
-// Écran allumé
-let wakeLock = null;
-async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+// Écran toujours allumé : Wake Lock natif, ou vidéo muette en boucle en secours (iPhone, anciens navigateurs).
+// Doit être lancé par un geste de l'utilisateur, puis relancé au retour dans l'appli.
+const noSleep = window.NoSleep ? new NoSleep() : null;
+function keepAwake() {
+  if (!noSleep || document.visibilityState !== 'visible') return;
+  if (!H && !P) return; // seulement pendant une partie
+  if (!noSleep.isEnabled) noSleep.enable().catch(() => {});
+}
 document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, true);
 
 // Son / vibration
 let actx = null;
@@ -409,9 +416,8 @@ function renderRank() {
 // ================= JOUEUR =================
 let P = null;
 function startPlayer(code, name) {
-  show('player');
-  $('#pName').textContent = name;
   P = { code, name, off: null, round: 0, state: 'wait', openTimer: null, conn: null };
+  show('player');
   // Changement d'équipe possible en cours de partie
   teamPicker($('#pTeams'), () => { renderMe(); if (P.conn && P.conn.open) P.conn.send({ t: 'team', team: myTeam }); });
   renderMe();
@@ -491,7 +497,21 @@ $('#buzz').addEventListener('pointerdown', e => {
   $('#pInfo').textContent = 'Envoyé…';
 });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+// ---------- Mise à jour au lancement ----------
+// Le service worker va chercher la dernière version à chaque ouverture ; si une nouvelle version
+// s'installe, la page se recharge, sauf en pleine partie (on ne coupe pas un quiz).
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !H && !P) reg.update(); });
+  });
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading || H || P) return;
+    reloading = true; location.reload();
+  });
+}
 </script>
 </body>
 </html>
