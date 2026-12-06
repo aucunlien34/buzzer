@@ -18,7 +18,7 @@
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
     font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   body { padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
-  .screen { max-width:560px; margin:0 auto; min-height:100%; display:flex; flex-direction:column; gap:14px; padding:16px 0; }
+  .screen { max-width:560px; margin:0 auto; min-height:100%; min-height:100dvh; display:flex; flex-direction:column; gap:14px; padding:16px 0; }
   .screen[hidden] { display:none; }
   h1 { margin:8px 0 0; font-size:2rem; text-align:center; letter-spacing:.05em; }
   .card { background:var(--card); border-radius:14px; padding:14px; }
@@ -69,7 +69,7 @@
 
   /* Joueur */
   /* Taille du bouton calculée en JS (fitBuzz) pour toujours tenir dans l'écran */
-  #buzz { flex:0 0 auto; align-self:center; width:240px; height:240px; padding:0;
+  #buzz { flex:0 0 auto; align-self:center; width:240px; height:240px; padding:0; margin:auto 0;
     border-radius:50%; font-size:2.4rem; font-weight:900; letter-spacing:.05em; color:#fff;
     --ring:#1f2937;
     background:#4b5563; box-shadow:0 10px 0 #1f2937, 0 0 0 8px var(--ring); transition:background .1s, transform .05s;
@@ -165,8 +165,11 @@
 
 <!-- Joueur -->
 <section class="screen" id="player" hidden>
-  <div class="row mut"><span id="pName"></span><span style="text-align:right" id="pStatus">Connexion…</span></div>
-  <div class="teams" id="pTeams" style="margin-top:0"></div>
+  <div class="row mut">
+    <button class="link" id="pQuit" style="flex:0 0 auto;padding:4px 8px 4px 0">← Quitter</button>
+    <span id="pName" style="font-size:1.1rem;color:var(--fg);font-weight:700"></span>
+    <span style="text-align:right" id="pStatus">Connexion…</span>
+  </div>
   <div id="pInfo"></div>
   <button id="buzz" disabled>…</button>
   <div class="card" id="pRankCard" hidden><ol class="rank" id="pRank"></ol></div>
@@ -426,13 +429,24 @@ let P = null;
 function startPlayer(code, name) {
   P = { code, name, off: null, round: 0, state: 'wait', openTimer: null, conn: null };
   show('player');
-  // Changement d'équipe possible en cours de partie
-  teamPicker($('#pTeams'), () => { renderMe(); if (P.conn && P.conn.open) P.conn.send({ t: 'team', team: myTeam }); });
+  // L'équipe est choisie sur l'accueil ; pour en changer, il faut quitter la partie
+  $('#pRankCard').hidden = true;
   renderMe();
   setBuzz('wait');
   fitBuzz();
   connectPlayer();
 }
+// Retour à l'accueil : on coupe la connexion (l'hôte retire le joueur)
+function leavePlayer() {
+  if (!P) return;
+  const me = P; P = null;
+  clearTimeout(me.openTimer);
+  try { me.peer && me.peer.destroy(); } catch {}
+  if (noSleep && noSleep.isEnabled) noSleep.disable();
+  teamPicker($('#homeTeams'));
+  show('home');
+}
+$('#pQuit').onclick = leavePlayer;
 function renderMe() {
   const t = TEAMS[myTeam];
   $('#pName').innerHTML = (t ? `<span class="dot" style="background:${t.c}"></span>` : '') + esc(P.name);
@@ -440,26 +454,30 @@ function renderMe() {
 }
 
 function connectPlayer() {
+  if (!P) return;
+  const me = P; // si le joueur quitte, les anciens rappels ne font plus rien
   $('#pStatus').textContent = 'Connexion…';
-  if (P.peer) try { P.peer.destroy(); } catch {}
-  const peer = P.peer = new Peer();
+  if (me.peer) try { me.peer.destroy(); } catch {}
+  const peer = me.peer = new Peer();
   peer.on('open', () => {
-    const conn = P.conn = peer.connect(PREFIX + P.code, { metadata: { name: P.name, pid, team: myTeam }, reliable: true });
-    conn.on('open', () => $('#pStatus').textContent = 'Connecté ✓');
-    conn.on('data', onPlayerData);
-    conn.on('close', lost);
+    if (P !== me) return;
+    const conn = me.conn = peer.connect(PREFIX + me.code, { metadata: { name: me.name, pid, team: myTeam }, reliable: true });
+    conn.on('open', () => { if (P === me) $('#pStatus').textContent = 'Connecté ✓'; });
+    conn.on('data', d => { if (P === me) onPlayerData(d); });
+    conn.on('close', () => lost(me));
   });
   peer.on('error', e => {
-    if (e.type === 'peer-unavailable') { $('#pStatus').textContent = 'Partie introuvable'; setTimeout(connectPlayer, 3000); }
-    else lost();
+    if (P !== me) return;
+    if (e.type === 'peer-unavailable') { $('#pStatus').textContent = 'Partie introuvable'; setTimeout(() => P === me && connectPlayer(), 3000); }
+    else lost(me);
   });
 }
-function lost() {
-  if (P.reconnecting) return;
-  P.reconnecting = true;
+function lost(me) {
+  if (P !== me || me.reconnecting) return;
+  me.reconnecting = true;
   $('#pStatus').textContent = 'Déconnecté, reconnexion…';
   setBuzz('wait');
-  setTimeout(() => { P.reconnecting = false; connectPlayer(); }, 2000);
+  setTimeout(() => { me.reconnecting = false; if (P === me) connectPlayer(); }, 2000);
 }
 
 function onPlayerData(d) {
@@ -492,11 +510,12 @@ function fitBuzz() {
   if (scr.hidden) return;
   let s;
   if (matchMedia('(orientation: landscape) and (max-height: 600px)').matches) {
-    s = Math.min(innerHeight - 76, scr.clientWidth * 0.55); // marge pour l'ombre et le contour
+    s = Math.min(innerHeight - 44, scr.clientWidth * 0.62); // marge pour l'ombre et le contour
   } else {
-    b.style.width = b.style.height = '0px';
+    b.style.width = b.style.height = '0px'; b.style.margin = '0';
     const top = b.getBoundingClientRect().top;
-    s = Math.min(scr.clientWidth - 24, innerHeight - top - 30, 440);
+    b.style.margin = '';
+    s = Math.min(scr.clientWidth - 20, innerHeight - top - 30);
   }
   s = Math.max(120, Math.floor(s));
   b.style.width = b.style.height = s + 'px';
